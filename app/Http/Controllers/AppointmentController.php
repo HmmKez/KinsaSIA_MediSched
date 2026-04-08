@@ -6,6 +6,7 @@ use App\Models\Appointment;
 use App\Models\Department;
 use App\Models\Doctor;
 use App\Models\Patient;
+use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
@@ -21,12 +22,34 @@ class AppointmentController extends Controller
                         ->get();
 
         $patient = Auth::check() ? Auth::user()->patient : null;
+        $minDate = Carbon::today()->addDays(2)->format('Y-m-d');
 
-        return view('appointments.book', compact('departments', 'doctors', 'patient'));
+        return view('appointments.book', compact('departments', 'doctors', 'patient', 'minDate'));
+    }
+
+    public function availability(Request $request)
+    {
+        $request->validate([
+            'doctor_id' => 'required|exists:doctors,id',
+            'date'      => 'required|date',
+        ]);
+
+        $doctor = Doctor::findOrFail($request->doctor_id);
+        $booked = $doctor->bookedCountOn($request->date);
+        $limit  = $doctor->daily_patient_limit;
+
+        return response()->json([
+            'booked'       => $booked,
+            'limit'        => $limit,
+            'available'    => max(0, $limit - $booked),
+            'fully_booked' => $booked >= $limit,
+        ]);
     }
 
     public function store(Request $request)
     {
+        $minDate = Carbon::today()->addDays(2)->format('Y-m-d');
+
         $request->validate([
             'first_name'       => 'required|string|max:100',
             'last_name'        => 'required|string|max:100',
@@ -37,10 +60,22 @@ class AppointmentController extends Controller
             'height_cm'        => 'nullable|numeric|min:1|max:300',
             'department_id'    => 'required|exists:departments,id',
             'doctor_id'        => 'required|exists:doctors,id',
-            'appointment_date' => 'required|date|after_or_equal:today',
+            'appointment_date' => 'required|date|after_or_equal:' . $minDate,
             'type'             => 'required|in:Online,Walk-in',
             'symptoms'         => 'required|string',
+        ], [
+            'appointment_date.after_or_equal' => 'Appointments must be booked at least 2 days in advance. The earliest available date is ' . Carbon::parse($minDate)->format('F d, Y') . '.',
         ]);
+
+        $doctor = Doctor::findOrFail($request->doctor_id);
+
+        if ($doctor->isFullyBookedOn($request->appointment_date)) {
+            return back()->withInput()->withErrors([
+                'doctor_id' => "Dr. {$doctor->first_name} {$doctor->last_name} is fully booked on " .
+                               Carbon::parse($request->appointment_date)->format('F d, Y') .
+                               " ({$doctor->daily_patient_limit}/{$doctor->daily_patient_limit} slots taken). Please choose a different date or doctor.",
+            ]);
+        }
 
         $user    = Auth::user();
         $patient = $user->patient;
@@ -81,6 +116,14 @@ class AppointmentController extends Controller
             'status'           => 'Pending',
         ]);
 
+        ActivityLogger::log(
+            'Booked Appointment',
+            "{$user->name} booked an appointment with Dr. {$doctor->first_name} {$doctor->last_name} on " .
+            Carbon::parse($request->appointment_date)->format('F d, Y') . ".",
+            'Appointment',
+            $appointment->id
+        );
+
         return redirect()->route('appointments.confirmation', $appointment);
     }
 
@@ -113,14 +156,6 @@ class AppointmentController extends Controller
         return view('appointments.my', compact('appointments'));
     }
 
-    /**
-     * Cancel is blocked ONLY when BOTH of these are true at the same time:
-     *   1. The appointment has been accepted by the doctor (status = Confirmed)
-     *   2. The appointment date is within 3 days (3 days or fewer remaining)
-     *
-     * Either condition alone does NOT block cancellation.
-     * Completed and Cancelled appointments are always non-cancellable for obvious reasons.
-     */
     public function cancel(Appointment $appointment)
     {
         $patient = Auth::user()->patient;
@@ -129,40 +164,29 @@ class AppointmentController extends Controller
             abort(403);
         }
 
-        // Already done — nothing to cancel
         if (in_array($appointment->status, ['Completed', 'Cancelled'])) {
             return back()->with('error', 'This appointment cannot be cancelled.');
-        }
-
-        $isAccepted   = $appointment->status === 'Confirmed';
-        $daysUntil    = Carbon::today()->diffInDays(Carbon::parse($appointment->appointment_date), false);
-        $isWithin3Days = $daysUntil <= 3;
-
-        // Block only when BOTH conditions are true simultaneously
-        if ($isAccepted && $isWithin3Days) {
-            return back()->with('error', 'This appointment can no longer be cancelled. It has been accepted by your doctor and is within 3 days of your scheduled date.');
-        }
-
-        $appointment->update(['status' => 'Cancelled']);
-
-        return back()->with('success', 'Appointment cancelled successfully.');
-    }
-
-    /**
-     * Shared helper — returns true if the patient is allowed to cancel.
-     * Used by the view to show/hide the cancel button correctly.
-     */
-    public static function canCancel(Appointment $appointment): bool
-    {
-        if (in_array($appointment->status, ['Completed', 'Cancelled'])) {
-            return false;
         }
 
         $isAccepted    = $appointment->status === 'Confirmed';
         $daysUntil     = Carbon::today()->diffInDays(Carbon::parse($appointment->appointment_date), false);
         $isWithin3Days = $daysUntil <= 3;
 
-        // Blocked only when BOTH are true
-        return !($isAccepted && $isWithin3Days);
+        if ($isAccepted && $isWithin3Days) {
+            return back()->with('error', 'This appointment can no longer be cancelled. It has been accepted by your doctor and is within 3 days of your scheduled date.');
+        }
+
+        $appointment->load('doctor');
+        $appointment->update(['status' => 'Cancelled']);
+
+        ActivityLogger::log(
+            'Cancelled Appointment',
+            Auth::user()->name . " cancelled their appointment with Dr. {$appointment->doctor->first_name} {$appointment->doctor->last_name} on " .
+            Carbon::parse($appointment->appointment_date)->format('F d, Y') . ".",
+            'Appointment',
+            $appointment->id
+        );
+
+        return back()->with('success', 'Appointment cancelled successfully.');
     }
 }

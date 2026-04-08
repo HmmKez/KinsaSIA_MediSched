@@ -6,11 +6,6 @@ use Illuminate\Database\Eloquent\Model;
 
 class Doctor extends Model
 {
-    /**
-     * The attributes that are mass assignable.
-     *
-     * @var list<string>
-     */
     protected $fillable = [
         'user_id',
         'department_id',
@@ -21,37 +16,45 @@ class Doctor extends Model
         'schedule_start',
         'schedule_end',
         'availability_status',
+        'daily_patient_limit',
     ];
 
-    /**
-     * Get the user that owns the doctor.
-     */
     public function user()
     {
         return $this->belongsTo(User::class);
     }
 
-    /**
-     * Get the department that owns the doctor.
-     */
     public function department()
     {
         return $this->belongsTo(Department::class);
     }
 
-    /**
-     * Get the appointments for the doctor.
-     */
     public function appointments()
     {
         return $this->hasMany(Appointment::class);
     }
 
-    /**
-     * Get the medical records for the doctor.
-     */
     public function medicalRecords()
     {
         return $this->hasMany(MedicalRecord::class);
+    }
+
+    /**
+     * How many non-cancelled appointments this doctor has on a given date.
+     */
+    public function bookedCountOn(string $date): int
+    {
+        return $this->appointments()
+            ->whereDate('appointment_date', $date)
+            ->whereNotIn('status', ['Cancelled'])
+            ->count();
+    }
+
+    /**
+     * Whether this doctor is fully booked on a given date.
+     */
+    public function isFullyBookedOn(string $date): bool
+    {
+        return $this->bookedCountOn($date) >= $this->daily_patient_limit;
     }
 }

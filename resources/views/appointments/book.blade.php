@@ -7,7 +7,6 @@
     <p>Fill in the details below. Our team will confirm your schedule shortly.</p>
 </div>
 
-{{-- Guest banner --}}
 @guest
 <div style="background:#fff8e1;border:1.5px solid #f9ca24;border-radius:10px;padding:16px 20px;margin-bottom:24px;display:flex;align-items:center;gap:14px;">
     <span style="font-size:1.3rem;">🔒</span>
@@ -27,7 +26,7 @@
     <form method="POST" action="{{ route('appointments.store') }}">
         @csrf
 
-        {{-- ── Patient Information ── --}}
+        {{-- Patient Information --}}
         <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:20px;padding-bottom:10px;border-bottom:2px solid #eafaf1;color:#1a2e1f;">
             Patient Information
         </h3>
@@ -82,7 +81,7 @@
             </div>
         </div>
 
-        {{-- ── Appointment Details ── --}}
+        {{-- Appointment Details --}}
         <h3 style="font-size:1.05rem;font-weight:800;margin:24px 0 20px;padding-bottom:10px;border-bottom:2px solid #eafaf1;color:#1a2e1f;">
             Appointment Details
         </h3>
@@ -102,11 +101,12 @@
             </div>
             <div class="form-group">
                 <label>Doctor *</label>
-                <select name="doctor_id" id="doctor_id" required>
+                <select name="doctor_id" id="doctor_id" required onchange="checkAvailability()">
                     <option value="">-- Select a doctor --</option>
                     @foreach($doctors as $doc)
                         <option value="{{ $doc->id }}"
                                 data-dept="{{ $doc->department_id }}"
+                                data-limit="{{ $doc->daily_patient_limit }}"
                                 {{ old('doctor_id') == $doc->id ? 'selected' : '' }}>
                             Dr. {{ $doc->first_name }} {{ $doc->last_name }}
                         </option>
@@ -119,8 +119,18 @@
         <div class="form-row">
             <div class="form-group">
                 <label>Preferred Date *</label>
-                <input type="date" name="appointment_date" value="{{ old('appointment_date') }}" min="{{ date('Y-m-d') }}" required/>
+                {{-- min is 2 days from today --}}
+                <input type="date" name="appointment_date" id="appointment_date"
+                       value="{{ old('appointment_date') }}"
+                       min="{{ $minDate }}"
+                       required
+                       onchange="checkAvailability()"/>
                 @error('appointment_date') <div class="error-msg">{{ $message }}</div> @enderror
+
+                {{-- 2-day rule notice --}}
+                <div style="font-size:0.8rem;color:#5a8a6e;margin-top:5px;">
+                    📅 Earliest bookable date: <strong>{{ \Carbon\Carbon::parse($minDate)->format('F d, Y') }}</strong>
+                </div>
             </div>
             <div class="form-group">
                 <label>Appointment Type *</label>
@@ -133,16 +143,19 @@
             </div>
         </div>
 
+        {{-- Slot availability indicator --}}
+        <div id="slot-indicator" style="display:none;margin-bottom:18px;padding:12px 16px;border-radius:10px;font-size:0.9rem;font-weight:600;">
+        </div>
+
         <div class="form-group">
             <label>Symptoms / Notes *</label>
-            <textarea name="symptoms" rows="4" placeholder="Describe your symptoms or reason for visit in detail..." required>{{ old('symptoms') }}</textarea>
+            <textarea name="symptoms" rows="4" placeholder="Describe your symptoms or reason for visit..." required>{{ old('symptoms') }}</textarea>
             @error('symptoms') <div class="error-msg">{{ $message }}</div> @enderror
         </div>
 
-        {{-- Submit or login prompt --}}
         <div style="display:flex;justify-content:flex-end;margin-top:10px;">
             @auth
-                <button type="submit" class="btn btn-green" style="padding:11px 36px;font-size:1rem;">
+                <button type="submit" id="submit-btn" class="btn btn-green" style="padding:11px 36px;font-size:1rem;">
                     Submit Appointment →
                 </button>
             @else
@@ -156,17 +169,64 @@
 </div>
 
 <script>
-function filterDoctors() {
-    const deptId = document.getElementById('department_id').value;
-    const doctorSelect = document.getElementById('doctor_id');
-    const options = doctorSelect.querySelectorAll('option');
+    const availabilityUrl = "{{ route('appointments.availability') }}";
 
-    options.forEach(opt => {
-        if (!opt.value || !deptId) { opt.style.display = ''; return; }
-        opt.style.display = opt.dataset.dept === deptId ? '' : 'none';
-    });
-    doctorSelect.value = '';
-}
+    function filterDoctors() {
+        const deptId       = document.getElementById('department_id').value;
+        const doctorSelect = document.getElementById('doctor_id');
+        const options      = doctorSelect.querySelectorAll('option');
+
+        options.forEach(opt => {
+            if (!opt.value || !deptId) { opt.style.display = ''; return; }
+            opt.style.display = opt.dataset.dept === deptId ? '' : 'none';
+        });
+
+        doctorSelect.value = '';
+        hideSlotIndicator();
+    }
+
+    function checkAvailability() {
+        const doctorId = document.getElementById('doctor_id').value;
+        const date     = document.getElementById('appointment_date').value;
+
+        if (!doctorId || !date) {
+            hideSlotIndicator();
+            return;
+        }
+
+        fetch(`${availabilityUrl}?doctor_id=${doctorId}&date=${date}`)
+            .then(res => res.json())
+            .then(data => showSlotIndicator(data))
+            .catch(() => hideSlotIndicator());
+    }
+
+    function showSlotIndicator(data) {
+        const box    = document.getElementById('slot-indicator');
+        const btn    = document.getElementById('submit-btn');
+
+        box.style.display = 'block';
+
+        if (data.fully_booked) {
+            box.style.background = '#fdecea';
+            box.style.border     = '1.5px solid #e74c3c';
+            box.style.color      = '#a93226';
+            box.innerHTML        = `⛔ This doctor is fully booked on the selected date (${data.booked}/${data.limit} slots taken). Please choose a different date or doctor.`;
+            if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; btn.style.cursor = 'not-allowed'; }
+        } else {
+            box.style.background = '#d5f5e3';
+            box.style.border     = '1.5px solid #27ae60';
+            box.style.color      = '#1a5c33';
+            box.innerHTML        = `✅ ${data.available} slot${data.available === 1 ? '' : 's'} available on this date (${data.booked}/${data.limit} booked).`;
+            if (btn) { btn.disabled = false; btn.style.opacity = '1'; btn.style.cursor = 'pointer'; }
+        }
+    }
+
+    function hideSlotIndicator() {
+        const box = document.getElementById('slot-indicator');
+        const btn = document.getElementById('submit-btn');
+        box.style.display = 'none';
+        if (btn) { btn.disabled = false; btn.style.opacity = '1'; btn.style.cursor = 'pointer'; }
+    }
 </script>
 
 @endsection

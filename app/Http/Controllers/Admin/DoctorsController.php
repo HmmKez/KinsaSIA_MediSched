@@ -60,6 +60,7 @@ class DoctorsController extends Controller
             'schedule_start'      => 'required|date_format:H:i',
             'schedule_end'        => 'required|date_format:H:i',
             'availability_status' => 'required|in:Available,In Session,Day Off',
+            'daily_patient_limit' => 'required|integer|min:1|max:50',
         ]);
 
         if (!$request->email && !$request->phone) {
@@ -84,6 +85,7 @@ class DoctorsController extends Controller
             'schedule_start'      => $request->schedule_start,
             'schedule_end'        => $request->schedule_end,
             'availability_status' => $request->availability_status,
+            'daily_patient_limit' => $request->daily_patient_limit,
         ]);
 
         return redirect()->route('admin.doctors.index')->with('success', 'Doctor account created.');
@@ -106,12 +108,14 @@ class DoctorsController extends Controller
             'schedule_start'      => 'required|date_format:H:i',
             'schedule_end'        => 'required|date_format:H:i',
             'availability_status' => 'required|in:Available,In Session,Day Off',
+            'daily_patient_limit' => 'required|integer|min:1|max:50',
         ]);
 
         $doctor->update($request->only([
             'first_name', 'last_name', 'department_id',
             'experience_years', 'rating',
-            'schedule_start', 'schedule_end', 'availability_status',
+            'schedule_start', 'schedule_end',
+            'availability_status', 'daily_patient_limit',
         ]));
 
         return redirect()->route('admin.doctors.index')->with('success', 'Doctor updated.');
@@ -119,7 +123,7 @@ class DoctorsController extends Controller
 
     public function destroy(Doctor $doctor)
     {
-        $doctor->user->delete(); // cascades to doctor
+        $doctor->user->delete();
         return redirect()->route('admin.doctors.index')->with('success', 'Doctor account deleted.');
     }
 }

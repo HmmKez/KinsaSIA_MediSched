@@ -110,6 +110,15 @@
                 @error('rating') <div class="error-msg">{{ $message }}</div> @enderror
             </div>
         </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Daily Patient Limit *</label>
+                <input type="number" name="daily_patient_limit" value="{{ old('daily_patient_limit', 3) }}" min="1" max="50" required/>
+                @error('daily_patient_limit') <div class="error-msg">{{ $message }}</div> @enderror
+                <div style="font-size:0.8rem;color:#5a8a6e;margin-top:4px;">Max patients this doctor handles per day.</div>
+            </div>
+            <div class="form-group"></div>
+        </div>
 
         <div style="display:flex;justify-content:flex-end;margin-top:10px;gap:10px;">
             <a href="{{ route('admin.doctors.index') }}" class="btn btn-outline">Cancel</a>

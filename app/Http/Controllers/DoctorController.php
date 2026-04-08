@@ -3,21 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Models\Appointment;
+use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Carbon\Carbon;
 
 class DoctorController extends Controller
 {
-    /**
-     * Pending appointments assigned to this doctor.
-     */
     public function queue()
     {
         $doctor = Auth::user()->doctor;
-
-        if (!$doctor) {
-            abort(403, 'No doctor profile found.');
-        }
+        if (!$doctor) abort(403);
 
         $appointments = $doctor->appointments()
             ->with('patient', 'department')
@@ -28,17 +24,10 @@ class DoctorController extends Controller
         return view('doctor.queue', compact('appointments', 'doctor'));
     }
 
-    /**
-     * Appointments this doctor has accepted (Confirmed / In Progress / Completed).
-     * Ordered: In Progress first, then Confirmed, then Completed — SQLite compatible.
-     */
     public function accepted()
     {
         $doctor = Auth::user()->doctor;
-
-        if (!$doctor) {
-            abort(403, 'No doctor profile found.');
-        }
+        if (!$doctor) abort(403);
 
         $appointments = $doctor->appointments()
             ->with('patient', 'department')
@@ -54,9 +43,59 @@ class DoctorController extends Controller
         return view('doctor.accepted', compact('appointments', 'doctor'));
     }
 
-    /**
-     * Accept a pending appointment → Confirmed.
-     */
+    public function settings(Request $request)
+    {
+        $doctor = Auth::user()->doctor;
+        if (!$doctor) abort(403);
+
+        // All dates that have at least 1 non-cancelled booking for this doctor
+        $query = $doctor->appointments()
+            ->selectRaw('appointment_date, COUNT(*) as booked_count')
+            ->whereNotIn('status', ['Cancelled'])
+            ->groupBy('appointment_date');
+
+        // Filter
+        $filter = $request->get('filter', 'upcoming');
+        $today  = Carbon::today()->format('Y-m-d');
+
+        if ($filter === 'upcoming') {
+            $query->whereDate('appointment_date', '>=', $today);
+        } elseif ($filter === 'past') {
+            $query->whereDate('appointment_date', '<', $today);
+        }
+        // 'all' — no date filter
+
+        // Sort
+        $sort = $request->get('sort', 'asc');
+        $query->orderBy('appointment_date', $sort === 'desc' ? 'desc' : 'asc');
+
+        $bookingDays = $query->get();
+
+        return view('doctor.settings', compact('doctor', 'bookingDays', 'filter', 'sort'));
+    }
+
+    public function updateSettings(Request $request)
+    {
+        $doctor = Auth::user()->doctor;
+        if (!$doctor) abort(403);
+
+        $request->validate([
+            'daily_patient_limit' => 'required|integer|min:1|max:50',
+        ]);
+
+        $old = $doctor->daily_patient_limit;
+        $doctor->update(['daily_patient_limit' => $request->daily_patient_limit]);
+
+        ActivityLogger::log(
+            'Updated Daily Limit',
+            "Dr. {$doctor->first_name} {$doctor->last_name} changed their daily patient limit from {$old} to {$request->daily_patient_limit}.",
+            'Doctor',
+            $doctor->id
+        );
+
+        return back()->with('success', 'Daily patient limit updated.');
+    }
+
     public function accept(Appointment $appointment)
     {
         $this->authorizeDoctor($appointment);
@@ -65,14 +104,21 @@ class DoctorController extends Controller
             return back()->with('error', 'This appointment is no longer pending.');
         }
 
+        $appointment->load('patient');
         $appointment->update(['status' => 'Confirmed']);
+
+        $doctor = Auth::user()->doctor;
+        ActivityLogger::log(
+            'Accepted Appointment',
+            "Dr. {$doctor->first_name} {$doctor->last_name} accepted the appointment of {$appointment->patient->first_name} {$appointment->patient->last_name} on " .
+            Carbon::parse($appointment->appointment_date)->format('F d, Y') . ".",
+            'Appointment',
+            $appointment->id
+        );
 
         return back()->with('success', 'Appointment accepted.');
     }
 
-    /**
-     * Decline a pending or confirmed appointment → Cancelled.
-     */
     public function decline(Appointment $appointment)
     {
         $this->authorizeDoctor($appointment);
@@ -81,14 +127,21 @@ class DoctorController extends Controller
             return back()->with('error', 'This appointment cannot be declined.');
         }
 
+        $appointment->load('patient');
         $appointment->update(['status' => 'Cancelled']);
+
+        $doctor = Auth::user()->doctor;
+        ActivityLogger::log(
+            'Declined Appointment',
+            "Dr. {$doctor->first_name} {$doctor->last_name} declined the appointment of {$appointment->patient->first_name} {$appointment->patient->last_name} on " .
+            Carbon::parse($appointment->appointment_date)->format('F d, Y') . ".",
+            'Appointment',
+            $appointment->id
+        );
 
         return back()->with('success', 'Appointment declined.');
     }
 
-    /**
-     * Advance: Confirmed → In Progress → Completed.
-     */
     public function advance(Appointment $appointment)
     {
         $this->authorizeDoctor($appointment);
@@ -104,7 +157,16 @@ class DoctorController extends Controller
             return back()->with('error', 'Cannot advance this appointment.');
         }
 
+        $appointment->load('patient');
         $appointment->update(['status' => $newStatus]);
+
+        $doctor = Auth::user()->doctor;
+        ActivityLogger::log(
+            'Appointment ' . $newStatus,
+            "Dr. {$doctor->first_name} {$doctor->last_name} marked {$appointment->patient->first_name} {$appointment->patient->last_name}'s appointment as {$newStatus}.",
+            'Appointment',
+            $appointment->id
+        );
 
         return back()->with('success', "Appointment marked as {$newStatus}.");
     }
@@ -112,9 +174,6 @@ class DoctorController extends Controller
     private function authorizeDoctor(Appointment $appointment): void
     {
         $doctor = Auth::user()->doctor;
-
-        if (!$doctor || $appointment->doctor_id !== $doctor->id) {
-            abort(403);
-        }
+        if (!$doctor || $appointment->doctor_id !== $doctor->id) abort(403);
     }
 }

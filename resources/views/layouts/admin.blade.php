@@ -224,6 +224,9 @@
         </a>
 
         <div class="nav-label">System</div>
+        <a href="{{ route('admin.logs') }}"     class="{{ request()->routeIs('admin.logs') ? 'active' : '' }}">
+            <span class="nav-icon">🪵</span> Activity Logs
+        </a>
         <a href="{{ route('admin.settings') }}" class="{{ request()->routeIs('admin.settings') ? 'active' : '' }}">
             <span class="nav-icon">⚙️</span> Settings
         </a>

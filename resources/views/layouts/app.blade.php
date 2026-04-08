@@ -121,6 +121,7 @@
                 <a href="{{ route('doctors.index') }}"   class="{{ request()->routeIs('doctors.index') ? 'active' : '' }}">Doctors List</a>
                 <a href="{{ route('doctor.queue') }}"    class="{{ request()->routeIs('doctor.queue') ? 'active' : '' }}">Patient Queue</a>
                 <a href="{{ route('doctor.accepted') }}" class="{{ request()->routeIs('doctor.accepted') ? 'active' : '' }}">My Patients</a>
+                <a href="{{ route('doctor.settings') }}" class="{{ request()->routeIs('doctor.settings') ? 'active' : '' }}">My Settings</a>
             @else
                 {{-- Patient nav --}}
                 <a href="{{ route('home') }}"              class="{{ request()->routeIs('home') ? 'active' : '' }}">Home</a>

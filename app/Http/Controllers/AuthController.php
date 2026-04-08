@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -26,6 +27,8 @@ class AuthController extends Controller
 
         if (Auth::attempt([$field => $login, 'password' => $request->password], $request->boolean('remember'))) {
             $request->session()->regenerate();
+
+            ActivityLogger::log('Logged In', Auth::user()->name . ' logged in.');
 
             return redirect()->intended($this->redirectByRole());
         }
@@ -61,11 +64,15 @@ class AuthController extends Controller
 
         Auth::login($user);
 
+        ActivityLogger::log('Registered', $user->name . ' created a new patient account.');
+
         return redirect()->route('appointments.book');
     }
 
     public function logout(Request $request)
     {
+        ActivityLogger::log('Logged Out', Auth::user()->name . ' logged out.');
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
