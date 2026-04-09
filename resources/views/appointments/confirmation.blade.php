@@ -3,6 +3,9 @@
 @section('content')
 
 <div style="max-width:580px;margin:40px auto;">
+
+
+
     <div class="card" style="text-align:center;padding:48px 40px;">
 
         {{-- Check icon --}}

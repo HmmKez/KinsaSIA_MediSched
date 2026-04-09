@@ -4,12 +4,20 @@ namespace App\Http\Controllers;
 
 use App\Models\Appointment;
 use App\Services\ActivityLogger;
+use App\Services\AirtableService; // ← add this
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
 
 class DoctorController extends Controller
 {
+    protected AirtableService $airtable; // ← add this
+
+    public function __construct(AirtableService $airtable) // ← add this
+    {
+        $this->airtable = $airtable;
+    }
+
     public function queue()
     {
         $doctor = Auth::user()->doctor;
@@ -48,13 +56,11 @@ class DoctorController extends Controller
         $doctor = Auth::user()->doctor;
         if (!$doctor) abort(403);
 
-        // All dates that have at least 1 non-cancelled booking for this doctor
         $query = $doctor->appointments()
             ->selectRaw('appointment_date, COUNT(*) as booked_count')
             ->whereNotIn('status', ['Cancelled'])
             ->groupBy('appointment_date');
 
-        // Filter
         $filter = $request->get('filter', 'upcoming');
         $today  = Carbon::today()->format('Y-m-d');
 
@@ -63,9 +69,7 @@ class DoctorController extends Controller
         } elseif ($filter === 'past') {
             $query->whereDate('appointment_date', '<', $today);
         }
-        // 'all' — no date filter
 
-        // Sort
         $sort = $request->get('sort', 'asc');
         $query->orderBy('appointment_date', $sort === 'desc' ? 'desc' : 'asc');
 
@@ -107,6 +111,14 @@ class DoctorController extends Controller
         $appointment->load('patient');
         $appointment->update(['status' => 'Confirmed']);
 
+        // ---- Update Airtable ----
+        if ($appointment->airtable_record_id) {
+            $this->airtable->updateRecord('User details', $appointment->airtable_record_id, [
+                'Status' => 'Confirmed',
+            ]);
+        }
+        // ---- End Airtable ----
+
         $doctor = Auth::user()->doctor;
         ActivityLogger::log(
             'Accepted Appointment',
@@ -129,6 +141,14 @@ class DoctorController extends Controller
 
         $appointment->load('patient');
         $appointment->update(['status' => 'Cancelled']);
+
+        // ---- Update Airtable ----
+        if ($appointment->airtable_record_id) {
+            $this->airtable->updateRecord('User details', $appointment->airtable_record_id, [
+                'Status' => 'Cancelled',
+            ]);
+        }
+        // ---- End Airtable ----
 
         $doctor = Auth::user()->doctor;
         ActivityLogger::log(
@@ -159,6 +179,14 @@ class DoctorController extends Controller
 
         $appointment->load('patient');
         $appointment->update(['status' => $newStatus]);
+
+        // ---- Update Airtable ----
+        if ($appointment->airtable_record_id) {
+            $this->airtable->updateRecord('User details', $appointment->airtable_record_id, [
+                'Status' => $newStatus,
+            ]);
+        }
+        // ---- End Airtable ----
 
         $doctor = Auth::user()->doctor;
         ActivityLogger::log(

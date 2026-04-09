@@ -20,6 +20,7 @@ class Appointment extends Model
         'type',
         'symptoms',
         'status',
+        'airtable_record_id', // ← added
     ];
 
     /**

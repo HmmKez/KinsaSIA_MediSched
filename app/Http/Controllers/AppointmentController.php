@@ -10,9 +10,17 @@ use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
+use App\Services\AirtableService;
 
 class AppointmentController extends Controller
 {
+    protected AirtableService $airtable;
+
+    public function __construct(AirtableService $airtable)
+    {
+        $this->airtable = $airtable;
+    }
+
     public function book()
     {
         $departments = Department::all();
@@ -116,6 +124,34 @@ class AppointmentController extends Controller
             'status'           => 'Pending',
         ]);
 
+        // ---- Send to Airtable ----
+        $department = Department::findOrFail($request->department_id);
+
+        $airtableResponse = $this->airtable->createRecord('User details', [
+            'Patient_Id'       => $patient->patient_code,
+            'First_Name'       => $patient->first_name,
+            'Last_Name'        => $patient->last_name,
+            'Gender'           => $patient->gender,
+            'Weight'           => (float) ($patient->weight_kg ?? 0),
+            'Height'           => (float) ($patient->height_cm ?? 0),
+            'BirthDate'        => $patient->birth_date,
+            'Department'       => $department->name,
+            'Doctor'           => "Dr. {$doctor->first_name} {$doctor->last_name}",
+            'Preferred_Date'   => $request->appointment_date,
+            'Appointment_Type' => $request->type,
+            'Symptoms'         => $request->symptoms,
+            'Email'            => $user->email,
+            'Status'           => 'Pending', // ← added
+        ]);
+
+        if (isset($airtableResponse['id'])) {
+            $appointment->update(['airtable_record_id' => $airtableResponse['id']]); // ← save record ID
+            session()->flash('airtable_success', 'Appointment data successfully synced to Airtable.');
+        } else {
+            session()->flash('airtable_error', 'Appointment saved locally but failed to sync to Airtable.');
+        }
+        // ---- End Airtable ----
+
         ActivityLogger::log(
             'Booked Appointment',
             "{$user->name} booked an appointment with Dr. {$doctor->first_name} {$doctor->last_name} on " .
@@ -178,6 +214,14 @@ class AppointmentController extends Controller
 
         $appointment->load('doctor');
         $appointment->update(['status' => 'Cancelled']);
+
+        // ---- Update Airtable status ----
+        if ($appointment->airtable_record_id) {
+            $this->airtable->updateRecord('User details', $appointment->airtable_record_id, [
+                'Status' => 'Cancelled',
+            ]);
+        }
+        // ---- End Airtable ----
 
         ActivityLogger::log(
             'Cancelled Appointment',
