@@ -13,7 +13,8 @@
 
 <form method="GET" action="{{ route('admin.records.index') }}">
     <div class="filter-bar">
-        <input type="text" name="search" value="{{ request('search') }}" placeholder="Search patient name or code…" style="flex:1;min-width:200px;"/>
+        <input type="text" name="search" value="{{ request('search') }}"
+               placeholder="Search patient name or code…" style="flex:1;min-width:200px;"/>
         <select name="type">
             <option value="">All Types</option>
             @foreach(['Medical History','Lab Results','Prescription','Billing'] as $t)
@@ -55,17 +56,21 @@
                 @foreach($records as $rec)
                 @php $rs = strtolower($rec->status); @endphp
                 <tr>
-                    <td style="white-space:nowrap;">{{ \Carbon\Carbon::parse($rec->record_date)->format('M d, Y') }}</td>
+                    <td style="white-space:nowrap;">
+                        {{ \Carbon\Carbon::parse($rec->record_date)->format('M d, Y') }}
+                    </td>
                     <td>
                         <div style="font-weight:600;">{{ $rec->patient->first_name }} {{ $rec->patient->last_name }}</div>
                         <div style="font-size:0.78rem;color:#5a8a6e;">{{ $rec->patient->patient_code }}</div>
                     </td>
                     <td>Dr. {{ $rec->doctor->first_name }} {{ $rec->doctor->last_name }}</td>
                     <td><span style="font-size:0.84rem;">{{ $rec->record_type }}</span></td>
-                    <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.88rem;" title="{{ $rec->diagnosis }}">
+                    <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.88rem;"
+                        title="{{ $rec->diagnosis }}">
                         {{ $rec->diagnosis ?? '—' }}
                     </td>
-                    <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.88rem;" title="{{ $rec->notes }}">
+                    <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.88rem;"
+                        title="{{ $rec->notes }}">
                         {{ $rec->notes ?? '—' }}
                     </td>
                     <td>
@@ -74,11 +79,20 @@
                         </span>
                     </td>
                     <td>
-                        <form method="POST" action="{{ route('admin.records.destroy', $rec) }}"
-                              onsubmit="return confirm('Delete this record permanently?')">
-                            @csrf @method('DELETE')
-                            <button type="submit" class="btn btn-red btn-sm">Delete</button>
-                        </form>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            {{-- Download PDF --}}
+                            <a href="{{ route('admin.records.download', $rec) }}"
+                               class="btn btn-blue btn-sm"
+                               title="Download PDF">
+                                ⬇ PDF
+                            </a>
+                            {{-- Delete --}}
+                            <form method="POST" action="{{ route('admin.records.destroy', $rec) }}"
+                                  onsubmit="return confirm('Delete this record permanently?')">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="btn btn-red btn-sm">Delete</button>
+                            </form>
+                        </div>
                     </td>
                 </tr>
                 @endforeach

@@ -7,6 +7,8 @@ use App\Models\Appointment;
 use App\Models\Doctor;
 use App\Models\MedicalRecord;
 use App\Models\Patient;
+use App\Models\Setting;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 
 class RecordsController extends Controller
@@ -71,5 +73,22 @@ class RecordsController extends Controller
     {
         $record->delete();
         return redirect()->route('admin.records.index')->with('success', 'Record deleted.');
+    }
+
+    /**
+     * Generate and download a PDF for a single medical record.
+     */
+    public function download(MedicalRecord $record)
+    {
+        $record->load('patient', 'doctor.department', 'appointment.department');
+
+        $settings = Setting::first();
+
+        $pdf = Pdf::loadView('pdf.record', compact('record', 'settings'))
+                  ->setPaper('a4', 'portrait');
+
+        $filename = 'record-' . $record->id . '-' . str_replace(' ', '-', strtolower($record->patient->last_name)) . '.pdf';
+
+        return $pdf->download($filename);
     }
 }

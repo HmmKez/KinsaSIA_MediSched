@@ -70,11 +70,12 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::patch('/doctors/{doctor}',    [DoctorsController::class, 'update'])->name('doctors.update');
     Route::delete('/doctors/{doctor}',   [DoctorsController::class, 'destroy'])->name('doctors.destroy');
 
-    Route::get('/records',             [RecordsController::class, 'index'])->name('records.index');
-    Route::get('/records/create',      [RecordsController::class, 'create'])->name('records.create');
-    Route::post('/records',            [RecordsController::class, 'store'])->name('records.store');
-    Route::delete('/records/{record}', [RecordsController::class, 'destroy'])->name('records.destroy');
-
+    Route::get('/records',                  [RecordsController::class, 'index'])->name('records.index');
+    Route::get('/records/create',           [RecordsController::class, 'create'])->name('records.create');
+    Route::post('/records',                 [RecordsController::class, 'store'])->name('records.store');
+    Route::get('/records/{record}/download',[RecordsController::class, 'download'])->name('records.download');
+    Route::delete('/records/{record}',      [RecordsController::class, 'destroy'])->name('records.destroy');
+ 
     Route::get('/settings',   [SettingsController::class, 'index'])->name('settings');
     Route::patch('/settings', [SettingsController::class, 'update'])->name('settings.update');
 
